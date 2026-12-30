@@ -5,7 +5,7 @@ const { LRUCache } = require('lru-cache');
 
 const cache = createIntlCache();
 
-module.exports = fp(async (fastify, options) => {
+const plugin = fp(async (fastify, options) => {
   options = Object.assign(
     {},
     {
@@ -14,7 +14,6 @@ module.exports = fp(async (fastify, options) => {
       defaultLocale: 'en-US',
       moduleName: 'global',
       defaultMessages: {},
-      messages: {},
       requestMessages: null,
       cacheSize: 100,
       translateError: true
@@ -52,18 +51,76 @@ module.exports = fp(async (fastify, options) => {
     }
   };
 
+  const isLocaleKey = key => {
+    if (typeof key !== 'string' || !key) {
+      return false;
+    }
+    try {
+      Intl.getCanonicalLocales(key);
+    } catch (e) {
+      return false;
+    }
+    // `tenant` 也能被 getCanonicalLocales 接受，带地区或短语言码才当作 locale
+    return key.length <= 3 || key.includes('-');
+  };
+
+  const isMessageTree = value => value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every(item => typeof item === 'string' || isMessageTree(item));
+
+  // 覆盖包的形态是 { [locale]: messages }；短命名空间名如 biz 不能只靠 key 判断
+  const isLocaleMap = value =>
+    value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0 && Object.keys(value).every(isLocaleKey) && Object.values(value).every(item => item && typeof item === 'object' && !Array.isArray(item));
+
+  const splitLocaleModule = localeModule => {
+    const own = {};
+    const override = {};
+    if (!localeModule) {
+      return { own: null, override: null };
+    }
+    Object.keys(localeModule).forEach(key => {
+      const value = localeModule[key];
+      if (isLocaleKey(key) && isMessageTree(value) && !isLocaleMap(value)) {
+        own[key] = value;
+      } else if (isLocaleMap(value)) {
+        override[key] = value;
+      } else if (isLocaleKey(key) && isMessageTree(value)) {
+        own[key] = value;
+      }
+    });
+    return {
+      own: Object.keys(own).length ? own : null,
+      override: Object.keys(override).length ? override : null
+    };
+  };
+
+  const loadOverride = localeOverride => {
+    if (!localeOverride) {
+      return;
+    }
+    Object.keys(localeOverride).forEach(name => {
+      loadInto(overrides, localeOverride[name], name);
+      invalidateNamespace(name);
+    });
+  };
+
+  const loadNamespace = name => {
+    if (!name || name === options.name) {
+      return;
+    }
+    const modules = fastify.namespace.modules?.[name];
+    if (!modules) {
+      return;
+    }
+    const { own, override } = splitLocaleModule(modules.locale);
+    own && loadMessage(own, name);
+    loadOverride(override);
+    invalidateNamespace(name);
+  };
+
   if (options.defaultMessages) {
     loadMessage(options.defaultMessages, options.moduleName);
   }
-  if (options.messages) {
-    Object.keys(options.messages).forEach(name => {
-      loadInto(overrides, options.messages[name], name);
-    });
-  }
   if (fastify.namespace && fastify.namespace.modules) {
-    Object.keys(fastify.namespace.modules).forEach(name => {
-      loadMessage(fastify.namespace.modules?.[name]?.locale, name);
-    });
+    Object.keys(fastify.namespace.modules).forEach(loadNamespace);
   }
 
   const createIntlInstance = async (locale, name) => {
@@ -214,12 +271,7 @@ module.exports = fp(async (fastify, options) => {
         ]
       ],
       onMount: async name => {
-        if (name === options.name) {
-          return;
-        }
-        const locale = fastify.namespace.modules?.[name]?.locale;
-        locale && loadMessage(locale, name);
-        invalidateNamespace(name);
+        loadNamespace(name);
         if (name === options.moduleName) {
           fastify[options.name].defaultIntl = await createIntlInstance(options.defaultLocale, options.moduleName);
         }
@@ -239,3 +291,7 @@ module.exports = fp(async (fastify, options) => {
     }
   }
 });
+
+plugin.loadLocaleDir = require('./libs/loadLocaleDir');
+
+module.exports = plugin;

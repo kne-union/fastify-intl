@@ -1,3 +1,4 @@
+const path = require('node:path');
 const { expect } = require('chai');
 const fastifyIntl = require('../index');
 
@@ -361,20 +362,161 @@ describe('@kne/fastify-intl', function () {
     });
   });
 
-  describe('messages option overrides plugin locale', () => {
-    it('should let register messages override a plugin locale loaded later', async () => {
+  describe('namespace locale', () => {
+    it('should load libs/locale directories without an index.js', async () => {
+      const fastify = require('fastify')();
+      const locale = fastifyIntl.loadLocaleDir(path.join(__dirname, 'fixtures/locale'));
+
+      expect(locale['en-US'].hello).to.equal('Hello');
+      expect(locale.tenant['en-US']['permission.setting']).to.equal('Business Settings');
+
+      await fastify.register(fastifyIntl, {
+        defaultLocale: 'zh-CN'
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'project',
+        modules: [['locale', locale]]
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'tenant',
+        modules: [
+          [
+            'locale',
+            {
+              'en-US': { 'permission.setting': 'Settings' }
+            }
+          ]
+        ]
+      });
+      await fastify.ready();
+
+      const projectIntl = await fastify.intl.createIntl('en-US', 'project');
+      expect(projectIntl.formatMessage({ id: 'hello' })).to.equal('Hello');
+
+      const tenantIntl = await fastify.intl.createIntl('en-US', 'tenant');
+      expect(tenantIntl.formatMessage({ id: 'permission.setting' })).to.equal('Business Settings');
+
+      await fastify.close();
+    });
+
+    it('should keep nested namespace locale messages', async () => {
       const fastify = require('fastify')();
 
       await fastify.register(fastifyIntl, {
-        defaultLocale: 'zh-CN',
-        messages: {
-          tenant: {
-            'en-US': {
-              'permission.setting': 'Business Settings',
-              'permission.tenant-admin': 'Admin'
+        defaultLocale: 'en-US'
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'user',
+        modules: [
+          [
+            'locale',
+            {
+              'en-US': {
+                profile: {
+                  title: 'User Profile'
+                }
+              }
             }
-          }
-        }
+          ]
+        ]
+      });
+      await fastify.ready();
+
+      const intl = await fastify.intl.createIntl('en-US', 'user');
+      expect(intl.messages.profile).to.deep.equal({ title: 'User Profile' });
+
+      await fastify.close();
+    });
+
+    it('should load a namespace locale module into that namespace', async () => {
+      const fastify = require('fastify')();
+
+      await fastify.register(fastifyIntl, {
+        defaultLocale: 'zh-CN'
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'project',
+        modules: [
+          [
+            'locale',
+            {
+              'zh-CN': { hello: '你好' },
+              'en-US': { hello: 'Hello' }
+            }
+          ]
+        ]
+      });
+      await fastify.ready();
+
+      const intl = await fastify.intl.createIntl('en-US', 'project');
+      expect(intl.formatMessage({ id: 'hello' })).to.equal('Hello');
+
+      await fastify.close();
+    });
+
+    it('should load own messages and plugin overrides from the same locale module', async () => {
+      const fastify = require('fastify')();
+
+      await fastify.register(fastifyIntl, {
+        defaultLocale: 'zh-CN'
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'project',
+        modules: [
+          [
+            'locale',
+            {
+              'en-US': { hello: 'Hello' },
+              tenant: {
+                'en-US': { 'permission.setting': 'Business Settings' }
+              }
+            }
+          ]
+        ]
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'tenant',
+        modules: [
+          [
+            'locale',
+            {
+              'en-US': { 'permission.setting': 'Settings' }
+            }
+          ]
+        ]
+      });
+      await fastify.ready();
+
+      const projectIntl = await fastify.intl.createIntl('en-US', 'project');
+      expect(projectIntl.formatMessage({ id: 'hello' })).to.equal('Hello');
+
+      const tenantIntl = await fastify.intl.createIntl('en-US', 'tenant');
+      expect(tenantIntl.formatMessage({ id: 'permission.setting' })).to.equal('Business Settings');
+
+      await fastify.close();
+    });
+
+    it('should let libs/locale override win when the plugin locale mounts later', async () => {
+      const fastify = require('fastify')();
+
+      await fastify.register(fastifyIntl, {
+        defaultLocale: 'zh-CN'
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'project',
+        modules: [
+          [
+            'locale',
+            {
+              tenant: {
+                'en-US': {
+                  'permission.setting': 'Business Settings',
+                  'permission.tenant-admin': 'Admin'
+                }
+              }
+            }
+          ]
+        ]
       });
       await fastify.register(require('@kne/fastify-namespace'), {
         name: 'tenant',
@@ -400,7 +542,7 @@ describe('@kne/fastify-intl', function () {
       await fastify.close();
     });
 
-    it('should override a plugin locale that was registered before intl', async () => {
+    it('should let libs/locale override win when the plugin locale was registered first', async () => {
       const fastify = require('fastify')();
 
       await fastify.register(require('@kne/fastify-namespace'), {
@@ -415,12 +557,20 @@ describe('@kne/fastify-intl', function () {
         ]
       });
       await fastify.register(fastifyIntl, {
-        defaultLocale: 'en-US',
-        messages: {
-          tenant: {
-            'en-US': { 'permission.setting': 'Business Settings' }
-          }
-        }
+        defaultLocale: 'en-US'
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'project',
+        modules: [
+          [
+            'locale',
+            {
+              tenant: {
+                'en-US': { 'permission.setting': 'Business Settings' }
+              }
+            }
+          ]
+        ]
       });
       await fastify.ready();
 
@@ -430,20 +580,12 @@ describe('@kne/fastify-intl', function () {
       await fastify.close();
     });
 
-    it('should refresh cached intl after the plugin locale mounts', async () => {
+    it('should refresh cached intl after the host locale mounts', async () => {
       const fastify = require('fastify')();
       let before;
 
       await fastify.register(fastifyIntl, {
-        defaultLocale: 'en-US',
-        messages: {
-          tenant: {
-            'en-US': { 'permission.tenant-admin': 'Admin' }
-          }
-        }
-      });
-      await fastify.register(async instance => {
-        before = await instance.intl.createIntl('en-US', 'tenant');
+        defaultLocale: 'en-US'
       });
       await fastify.register(require('@kne/fastify-namespace'), {
         name: 'tenant',
@@ -456,27 +598,37 @@ describe('@kne/fastify-intl', function () {
           ]
         ]
       });
+      await fastify.register(async instance => {
+        before = await instance.intl.createIntl('en-US', 'tenant');
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'project',
+        modules: [
+          [
+            'locale',
+            {
+              tenant: {
+                'en-US': { 'permission.setting': 'Business Settings' }
+              }
+            }
+          ]
+        ]
+      });
       await fastify.ready();
 
-      expect(before.formatMessage({ id: 'permission.tenant-admin' })).to.equal('Admin');
+      expect(before.formatMessage({ id: 'permission.setting' })).to.equal('Settings');
 
       const after = await fastify.intl.createIntl('en-US', 'tenant');
-      expect(after.formatMessage({ id: 'permission.tenant-admin' })).to.equal('Admin');
-      expect(after.formatMessage({ id: 'permission.setting' })).to.equal('Settings');
+      expect(after.formatMessage({ id: 'permission.setting' })).to.equal('Business Settings');
 
       await fastify.close();
     });
 
-    it('should use overridden messages when creating errors', async () => {
+    it('should use host locale overrides when creating errors', async () => {
       const fastify = require('fastify')();
 
       await fastify.register(fastifyIntl, {
-        defaultLocale: 'zh-CN',
-        messages: {
-          biz: {
-            'zh-CN': { notFound: '业务侧未找到{id}' }
-          }
-        }
+        defaultLocale: 'zh-CN'
       });
       await fastify.register(require('@kne/fastify-namespace'), {
         name: 'biz',
@@ -485,6 +637,19 @@ describe('@kne/fastify-intl', function () {
             'locale',
             {
               'zh-CN': { notFound: '项目{id}不存在' }
+            }
+          ]
+        ]
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'project',
+        modules: [
+          [
+            'locale',
+            {
+              biz: {
+                'zh-CN': { notFound: '业务侧未找到{id}' }
+              }
             }
           ]
         ]

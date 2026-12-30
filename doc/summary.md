@@ -61,19 +61,15 @@ await fastify.register(fastifyIntl, {
 
 ### 覆盖插件语言包
 
-业务项目可在注册参数 `messages` 里按命名空间补充或覆盖插件语言包。插件后注册时，业务词条仍然生效。
+业务语言包放在 `libs/locale`。`zh-CN.js`、`en-US.js` 装入当前命名空间；`libs/locale/tenant` 覆盖 tenant 插件语言包。用 `loadLocaleDir` 读取目录即可，不必再写 `index.js`。覆盖层单独保存，插件先注册或后注册都不会盖掉业务词条。
 
 ```javascript
-await fastify.register(fastifyIntl, {
-  defaultLocale: 'zh-CN',
-  messages: {
-    tenant: {
-      'en-US': {
-        'permission.setting': 'Settings',
-        'permission.tenant-admin': 'Admin'
-      }
-    }
-  }
+const path = require('node:path');
+const fastifyIntl = require('@kne/fastify-intl');
+
+await fastify.register(require('@kne/fastify-namespace'), {
+  name: 'project',
+  modules: [['locale', fastifyIntl.loadLocaleDir(path.resolve(__dirname, './libs/locale'))]]
 });
 ```
 

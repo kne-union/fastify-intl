@@ -28,8 +28,12 @@ declare module 'fastify' {
       [locale: string]: Record<string, string>;
     }
 
+    interface LocaleModule {
+      [localeOrNamespace: string]: Record<string, string> | LocaleMessage;
+    }
+
     interface NamespaceModule {
-      locale?: LocaleMessage;
+      locale?: LocaleModule;
       [key: string]: unknown;
     }
   }
@@ -48,12 +52,6 @@ export interface FastifyIntlOptions {
   defaultMessages?: {
     [locale: string]: Record<string, string>;
   };
-  /** 按命名空间覆盖插件语言包；同名 key 以这里的值为准 */
-  messages?: {
-    [name: string]: {
-      [locale: string]: Record<string, string>;
-    };
-  };
   /** 动态加载翻译消息的函数 */
   requestMessages?: (params: {
     locale: string;
@@ -65,6 +63,10 @@ export interface FastifyIntlOptions {
   translateError?: boolean;
 }
 
-declare const fastifyIntl: FastifyPlugin<FastifyIntlOptions>;
+declare const fastifyIntl: FastifyPlugin<FastifyIntlOptions> & {
+  loadLocaleDir(dir: string): {
+    [localeOrNamespace: string]: Record<string, string> | { [locale: string]: Record<string, string> };
+  };
+};
 
 export default fastifyIntl;

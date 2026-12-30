@@ -75,19 +75,15 @@ await fastify.register(fastifyIntl, {
 
 ##### 覆盖插件语言包
 
-业务项目可在注册参数 `messages` 里按命名空间补充或覆盖插件语言包。插件后注册时，业务词条仍然生效。
+业务语言包放在 `libs/locale`。`zh-CN.js`、`en-US.js` 装入当前命名空间；`libs/locale/tenant` 覆盖 tenant 插件语言包。用 `loadLocaleDir` 读取目录即可，不必再写 `index.js`。覆盖层单独保存，插件先注册或后注册都不会盖掉业务词条。
 
 ```javascript
-await fastify.register(fastifyIntl, {
-  defaultLocale: 'zh-CN',
-  messages: {
-    tenant: {
-      'en-US': {
-        'permission.setting': 'Settings',
-        'permission.tenant-admin': 'Admin'
-      }
-    }
-  }
+const path = require('node:path');
+const fastifyIntl = require('@kne/fastify-intl');
+
+await fastify.register(require('@kne/fastify-namespace'), {
+  name: 'project',
+  modules: [['locale', fastifyIntl.loadLocaleDir(path.resolve(__dirname, './libs/locale'))]]
 });
 ```
 
@@ -227,7 +223,6 @@ await fastify.register(fastifyIntl, {
 | defaultLocale | 默认语言环境 | string | 'en-US' |
 | moduleName | 默认模块名称 | string | 'global' |
 | defaultMessages | 默认翻译消息对象 | object | {} |
-| messages | 按命名空间覆盖插件语言包。结构为 `{ [namespace]: { [locale]: { [id]: text } } }`，同名 key 以业务传入值为准；插件后挂载时仍保持业务覆盖 | object | {} |
 | requestMessages | 动态加载翻译消息的函数，支持按 locale 和 name 缓存 | function\|null | null |
 | cacheSize | Intl 缓存大小 | number | 100 |
 | translateError | 是否注册 onError 钩子，按请求语言翻译 `createError` 创建的错误 | boolean | true |
@@ -335,6 +330,27 @@ throw fastify.intl.createError('project', 'projectNotFound', { id });
 ```
 
 翻译顺序：请求语言 → defaultLocale → 保留原 message。未带标记的错误不处理。
+
+#### 命名空间语言包
+
+命名空间挂载 `locale` 后由 `@kne/fastify-intl` 自动加载，目录约定为 `libs/locale`。
+
+| 路径 | 作用 |
+|-----|----|
+| `libs/locale/zh-CN.js` | 当前命名空间的语言包，文件名即 locale |
+| `libs/locale/tenant/en-US.js` | 覆盖 `tenant` 命名空间的语言包 |
+
+##### loadLocaleDir(dir)
+
+读取 `libs/locale` 目录并返回可注册的 `locale` 模块。子目录名是要覆盖的命名空间，目录内不需要 `index.js`。
+
+| 参数 | 说明 | 类型 |
+|-----|----|----|
+| dir | 语言包目录的绝对路径 | string |
+
+返回值：`{ [locale]: messages, [namespace]: { [locale]: messages } }`
+
+覆盖层与插件语言包分开保存，解析时覆盖层优先。插件先挂载或后挂载都不会盖掉覆盖词条。
 
 ##### translateError(request, error)
 

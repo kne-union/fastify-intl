@@ -361,6 +361,143 @@ describe('@kne/fastify-intl', function () {
     });
   });
 
+  describe('messages option overrides plugin locale', () => {
+    it('should let register messages override a plugin locale loaded later', async () => {
+      const fastify = require('fastify')();
+
+      await fastify.register(fastifyIntl, {
+        defaultLocale: 'zh-CN',
+        messages: {
+          tenant: {
+            'en-US': {
+              'permission.setting': 'Business Settings',
+              'permission.tenant-admin': 'Admin'
+            }
+          }
+        }
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'tenant',
+        modules: [
+          [
+            'locale',
+            {
+              'zh-CN': { 'permission.setting': '设置' },
+              'en-US': { 'permission.setting': 'Settings' }
+            }
+          ]
+        ]
+      });
+      await fastify.ready();
+
+      const intl = await fastify.intl.createIntl('en-US', 'tenant');
+      expect(intl.formatMessage({ id: 'permission.setting' })).to.equal('Business Settings');
+      expect(intl.formatMessage({ id: 'permission.tenant-admin' })).to.equal('Admin');
+
+      const zhIntl = await fastify.intl.createIntl('zh-CN', 'tenant');
+      expect(zhIntl.formatMessage({ id: 'permission.setting' })).to.equal('设置');
+
+      await fastify.close();
+    });
+
+    it('should override a plugin locale that was registered before intl', async () => {
+      const fastify = require('fastify')();
+
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'tenant',
+        modules: [
+          [
+            'locale',
+            {
+              'en-US': { 'permission.setting': 'Settings' }
+            }
+          ]
+        ]
+      });
+      await fastify.register(fastifyIntl, {
+        defaultLocale: 'en-US',
+        messages: {
+          tenant: {
+            'en-US': { 'permission.setting': 'Business Settings' }
+          }
+        }
+      });
+      await fastify.ready();
+
+      const intl = await fastify.intl.createIntl('en-US', 'tenant');
+      expect(intl.formatMessage({ id: 'permission.setting' })).to.equal('Business Settings');
+
+      await fastify.close();
+    });
+
+    it('should refresh cached intl after the plugin locale mounts', async () => {
+      const fastify = require('fastify')();
+      let before;
+
+      await fastify.register(fastifyIntl, {
+        defaultLocale: 'en-US',
+        messages: {
+          tenant: {
+            'en-US': { 'permission.tenant-admin': 'Admin' }
+          }
+        }
+      });
+      await fastify.register(async instance => {
+        before = await instance.intl.createIntl('en-US', 'tenant');
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'tenant',
+        modules: [
+          [
+            'locale',
+            {
+              'en-US': { 'permission.setting': 'Settings' }
+            }
+          ]
+        ]
+      });
+      await fastify.ready();
+
+      expect(before.formatMessage({ id: 'permission.tenant-admin' })).to.equal('Admin');
+
+      const after = await fastify.intl.createIntl('en-US', 'tenant');
+      expect(after.formatMessage({ id: 'permission.tenant-admin' })).to.equal('Admin');
+      expect(after.formatMessage({ id: 'permission.setting' })).to.equal('Settings');
+
+      await fastify.close();
+    });
+
+    it('should use overridden messages when creating errors', async () => {
+      const fastify = require('fastify')();
+
+      await fastify.register(fastifyIntl, {
+        defaultLocale: 'zh-CN',
+        messages: {
+          biz: {
+            'zh-CN': { notFound: '业务侧未找到{id}' }
+          }
+        }
+      });
+      await fastify.register(require('@kne/fastify-namespace'), {
+        name: 'biz',
+        modules: [
+          [
+            'locale',
+            {
+              'zh-CN': { notFound: '项目{id}不存在' }
+            }
+          ]
+        ]
+      });
+      await fastify.ready();
+
+      const error = fastify.intl.createError('biz', 'notFound', { id: 3 });
+      expect(error.message).to.equal('业务侧未找到3');
+
+      await fastify.close();
+    });
+  });
+
   describe('createError and translateError', () => {
     const createApp = async (intlOptions = {}) => {
       const fastify = require('fastify')();

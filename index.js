@@ -14,6 +14,7 @@ module.exports = fp(async (fastify, options) => {
       defaultLocale: 'en-US',
       moduleName: 'global',
       defaultMessages: {},
+      messages: {},
       requestMessages: null,
       cacheSize: 100,
       translateError: true
@@ -21,23 +22,43 @@ module.exports = fp(async (fastify, options) => {
     options
   );
   const message = {};
+  const overrides = {};
   const intlCache = new LRUCache({ max: options.cacheSize });
   const localeCache = new Map();
 
-  const loadMessage = (localeMessage, name) => {
+  const loadInto = (target, localeMessage, name) => {
     if (!localeMessage) {
       return;
     }
     Object.keys(localeMessage).forEach(locale => {
-      if (!message[locale]) {
-        message[locale] = {};
+      if (!target[locale]) {
+        target[locale] = {};
       }
-      message[locale][name || 'global'] = merge({}, message[locale][name || 'global'], localeMessage[locale]);
+      target[locale][name || 'global'] = merge({}, target[locale][name || 'global'], localeMessage[locale]);
     });
+  };
+
+  const loadMessage = (localeMessage, name) => {
+    loadInto(message, localeMessage, name);
+  };
+
+  const resolveMessages = (locale, name) => merge({}, message[locale]?.[name], overrides[locale]?.[name]);
+
+  const invalidateNamespace = name => {
+    for (const key of intlCache.keys()) {
+      if (String(key).endsWith(`:${name}`)) {
+        intlCache.delete(key);
+      }
+    }
   };
 
   if (options.defaultMessages) {
     loadMessage(options.defaultMessages, options.moduleName);
+  }
+  if (options.messages) {
+    Object.keys(options.messages).forEach(name => {
+      loadInto(overrides, options.messages[name], name);
+    });
   }
   if (fastify.namespace && fastify.namespace.modules) {
     Object.keys(fastify.namespace.modules).forEach(name => {
@@ -66,7 +87,7 @@ module.exports = fp(async (fastify, options) => {
       }
     }
 
-    const currentMessages = message[locale]?.[name] || {};
+    const currentMessages = resolveMessages(locale, name);
 
     const intlInstance = createIntl(
       {
@@ -89,8 +110,8 @@ module.exports = fp(async (fastify, options) => {
 
   // createError 需同步拿到兜底文案，只用已加载的语言包，不触发 requestMessages
   const formatLoaded = (locale, name, messageId, values) => {
-    const messages = message[locale]?.[name];
-    if (!messages || !messages[messageId]) {
+    const messages = resolveMessages(locale, name);
+    if (!messages[messageId]) {
       return undefined;
     }
     return formatWith(createIntl({ locale, defaultLocale: options.defaultLocale, messages }, cache), messageId, values);
@@ -198,6 +219,7 @@ module.exports = fp(async (fastify, options) => {
         }
         const locale = fastify.namespace.modules?.[name]?.locale;
         locale && loadMessage(locale, name);
+        invalidateNamespace(name);
         if (name === options.moduleName) {
           fastify[options.name].defaultIntl = await createIntlInstance(options.defaultLocale, options.moduleName);
         }

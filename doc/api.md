@@ -7,6 +7,7 @@
 | defaultLocale | 默认语言环境 | string | 'en-US' |
 | moduleName | 默认模块名称 | string | 'global' |
 | defaultMessages | 默认翻译消息对象 | object | {} |
+| messages | 按命名空间覆盖插件语言包。结构为 `{ [namespace]: { [locale]: { [id]: text } } }`，同名 key 以业务传入值为准；插件后挂载时仍保持业务覆盖 | object | {} |
 | requestMessages | 动态加载翻译消息的函数，支持按 locale 和 name 缓存 | function\|null | null |
 | cacheSize | Intl 缓存大小 | number | 100 |
 | translateError | 是否注册 onError 钩子，按请求语言翻译 `createError` 创建的错误 | boolean | true |

@@ -59,6 +59,24 @@ await fastify.register(fastifyIntl, {
 });
 ```
 
+### 覆盖插件语言包
+
+业务项目可在注册参数 `messages` 里按命名空间补充或覆盖插件语言包。插件后注册时，业务词条仍然生效。
+
+```javascript
+await fastify.register(fastifyIntl, {
+  defaultLocale: 'zh-CN',
+  messages: {
+    tenant: {
+      'en-US': {
+        'permission.setting': 'Settings',
+        'permission.tenant-admin': 'Admin'
+      }
+    }
+  }
+});
+```
+
 ### 与命名空间集成
 
 ```javascript
